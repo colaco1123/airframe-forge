@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Airframe Forge</title>
+<meta name="claude:search" content="Design a 3D printed RC aircraft from your own dimensions. Enter wingspan, chord, airfoil, servos, flight controller, GPS, camera and print volume, see weight, CG and stability live, then generate STEP, STL and 3MF files split to fit the printer. Gliders, RC planes, deltas and flying wings.">
+<meta name="description" content="Design a 3D printed RC aircraft from your own dimensions and download STEP, STL and 3MF files split to fit your printer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <h1>Airframe Forge</h1>
+  <label class="name"><span class="sr">Aircraft name</span><input id="name" maxlength="60" autocomplete="off"></label>
+  <div class="topbtns">
+    <button id="open" type="button">Open</button><button id="saveDesign" type="button">Save design</button><button id="share" type="button" hidden>Copy link</button>
+    <button id="build" type="button" class="go">Generate CAD</button>
+  </div>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+</header>
+<main>
+  <section class="form" aria-label="Aircraft inputs">
+    <nav id="steps" aria-label="Design steps"></nav>
+    <div id="fields"></div>
+    <div class="nextrow"><button id="back" type="button">Back</button><button id="next" type="button" class="go">Next</button></div>
+  </section>
+  <section class="stage" aria-label="Aircraft preview and results">
+    <div id="view">
+      <div class="viewbar">
+        <div class="seg" role="group" aria-label="What to show"><button data-mode="air" aria-pressed="true" type="button">Aircraft</button><button data-mode="plates" aria-pressed="false" type="button" disabled>Print plates</button></div>
+        <button id="xray" type="button" aria-pressed="false">See inside</button>
+        <div class="seg" role="group" aria-label="Camera angle"><button data-dir="iso" type="button">3D</button><button data-dir="top" type="button">Top</button><button data-dir="side" type="button">Side</button><button data-dir="front" type="button">Front</button></div>
+      </div>
+      <p id="viewnote" role="status"></p>
+      <div id="sliders" class="sliders" hidden></div>
+    </div>
+    <dl id="metrics" class="metrics"></dl>
+    <div id="busy" class="busy" hidden><p id="busytext" role="status"></p><progress id="prog" max="1" value="0"></progress><button id="cancel" type="button">Cancel</button></div>
+    <div id="downloads" class="downloads" hidden></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Results"></div>
+    <div id="panel" role="tabpanel" tabindex="0"></div>
+  </section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="vendor/jszip.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
