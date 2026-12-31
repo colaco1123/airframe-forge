@@ -25,12 +25,72 @@ Open http://localhost:8080. Any static host works, including GitHub Pages: in th
 ## Test it
 
 ```
+npm test                     # all three below
+node tests/native.mjs        # the WebAssembly NeuralFoil core against the JavaScript one
 node tests/fuzz.mjs          # random inputs through the design code
 node tests/run.mjs           # builds 27 aircraft and checks every solid, several minutes
 node tests/run.mjs 1/4       # one quarter of that
 ```
 
 The checks: every solid is valid, in one piece, watertight, and fits the chosen print bed.
+
+## Native NeuralFoil core
+
+`design()` runs after every change to an input, and most of its time goes into NeuralFoil: each call
+builds four polars (root and tip airfoil, two passes for the trim speed), and each polar evaluates a
+10 layer, 92 wide residual network 50 times (25 angles, each with the mirrored airfoil). The network
+is now written in C++ (`native/src/nf_core.cpp`) and compiled to an 8 kB freestanding WebAssembly
+module, `js/nf-core.wasm`, with SIMD. It evaluates the whole polar as one batch.
+
+Why this part. `node scripts/profile.mjs mini` times every stage on one aircraft (NEURALFOIL_JS=1
+for the JavaScript path). With JavaScript NeuralFoil, `design()` took 33 ms and the network alone
+accounts for about 23 ms of it (4 polars at 5.8 ms each, from the table below). The rest of the
+pipeline either already runs in OpenCascade (the CAD build, 13.7 s, and its meshing, 1.0 s), runs
+once per download (STL 85 ms for all parts; 3MF 342 ms, of which 101 ms is the XML text and the rest
+JSZip's DEFLATE), or is too small to matter (mass, volume and centroid from the meshes 3.2 ms,
+plate packing 3.9 ms).
+
+Same numbers, bit for bit. The kernel keeps the JavaScript summation order (bias first, then each
+product in column order, rounded after every operation) and is built with `-ffp-contract=off`, so no
+multiply and add are fused. SIMD lanes hold different samples, never parts of one sum. The outputs
+are identical to `net()` in `js/neuralfoil.js`, and `tests/native.mjs` checks that with exact
+comparison on 297 polars, 126 whole designs and raw batches up to 513 rows. Because the two paths
+agree exactly, the page never waits for the module: everything runs in JavaScript until it has
+loaded, and stays there if it fails to load or fails its self check against `net()`.
+
+Build and test:
+
+```
+cmake -S native -B native/build && cmake --build native/build && ctest --test-dir native/build
+sh native/build-wasm.sh      # rebuilds js/nf-core.wasm, needs clang 18 with wasm-ld
+node scripts/bench-neuralfoil.mjs
+```
+
+The ctest suite compares the tiled kernel with a plain reference on random networks of several
+shapes and batch sizes (bit for bit), checks the activation against long double arithmetic, checks
+shape validation and the arena, and runs the shipped weights from `js/nf-weights.js` against outputs
+printed by the JavaScript. The build is byte reproducible: CI rebuilds the module with clang 18 and
+fails if it differs from the committed file, then runs `npm test` on the rebuilt one.
+
+Benchmark, `node scripts/bench-neuralfoil.mjs` on node 22.24, Intel Xeon 2.6 GHz. Median of 9 runs,
+each run long enough to last about 100 ms.
+
+| Call | JavaScript, ms | WebAssembly, ms | Speedup |
+| --- | ---: | ---: | ---: |
+| network, 1 row | 0.114 | 0.049 | 2.3x |
+| network, 50 rows (one polar) | 5.808 | 0.631 | 9.2x |
+| network, 256 rows | 29.125 | 3.140 | 9.3x |
+| polar(), 25 angles | 6.086 | 0.871 | 7.0x |
+| design(), Mini motor glider, 882 mm | 26.227 | 5.110 | 5.1x |
+| design(), Thermal glider, 1.5 m | 26.425 | 5.494 | 4.8x |
+| design(), Mapping glider, 1.8 m | 26.895 | 6.320 | 4.3x |
+| design(), Boomless glider, 1.2 m | 26.294 | 5.805 | 4.5x |
+| design(), RC trainer, 1.2 m | 28.175 | 7.543 | 3.7x |
+| design(), Delta, 700 mm | 27.267 | 6.476 | 4.2x |
+| design(), Flying wing, 1 m | 26.848 | 6.373 | 4.2x |
+
+`tests/fuzz.mjs` (1200 designs) also gets faster: 11.7 s against 37.0 s with NEURALFOIL_JS=1, and 14.9 s
+against 43.9 s on a second pair of runs, same machine, wall clock.
 
 ## How it works
 
@@ -41,6 +101,8 @@ The checks: every solid is valid, in one piece, watertight, and fits the chosen 
 | `js/cad.js` | Builds the solids with OpenCascade |
 | `js/exports.js` | STL, 3MF, plate layout, parts list, build guide |
 | `js/worker.js` | Runs the CAD kernel off the main thread |
+| `js/neuralfoil.js`, `js/nf-native.js` | Airfoil polars from NeuralFoil, on `js/nf-core.wasm` when it loads |
+| `native/` | C++ source of `js/nf-core.wasm`, with its tests |
 | `js/preview.js`, `js/view.js` | Live preview and 3D view |
 | `js/app.js` | The page |
 

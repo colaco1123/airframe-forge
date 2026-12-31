@@ -1,5 +1,6 @@
 // node tests/fuzz.mjs [count] : random inputs through the design code. It must never throw or return a broken number.
-import fs from 'node:fs'; import { design } from '../js/design.js'; import { preview, innards } from '../js/preview.js'; import { FIELDS, DEFAULTS, PRESETS } from '../js/schema.js'; import { guide, measure, shopping } from '../js/exports.js';
+import fs from 'node:fs'; import { design } from '../js/design.js'; import { preview, innards } from '../js/preview.js'; import { FIELDS, DEFAULTS, PRESETS } from '../js/schema.js'; import { guide, measure, shopping } from '../js/exports.js'; import { nativeReady, useNative } from '../js/neuralfoil.js';
+const native = await nativeReady && !process.env.NEURALFOIL_JS; useNative(native); // the WebAssembly NeuralFoil core when it loads, as on the page
 const lib = JSON.parse(fs.readFileSync(new URL('../data/airfoils.json', import.meta.url))), names = Object.keys(lib), n = +process.argv[2] || 1200; let seed = 7, bad = 0; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[R() * a.length | 0], seen = new Set();
 for (let i = 0; i < n; i++) {
   const p = { ...DEFAULTS, ...pick(Object.values(PRESETS))[1] }, wild = R() < .5 ? .15 : .5;
@@ -7,4 +8,4 @@ for (let i = 0; i < n; i++) {
   try { const D = design(p, lib), A = D.aero; for (const [k, v] of Object.entries({ mass: D.mass, cg: D.cg, np: D.np, margin: D.margin, vs: A.vs, ld: A.best.ld, sink: A.msk.sink, iw: A.iw, it: A.it, spar: D.spar.SF, end: D.G.end, xw: D.xw })) if (!Number.isFinite(v)) throw Error(`${k} is ${v}`); if (D.checks.some(c => /NaN|undefined|Infinity/.test(c.text + (c.fix || '')))) throw Error(D.checks.find(c => /NaN|undefined|Infinity/.test(c.text + (c.fix || ''))).text); for (const g of preview(D)) if (g.pos.some(v => !Number.isFinite(v))) throw Error('preview has a broken point in ' + g.kind); innards(D); shopping(D, []); guide(D, [], measure(D, []), [], D.checks); }
   catch (e) { bad++; const k = e.message + (e.stack.split('\n')[1] || ''); if (!seen.has(k) && seen.size < 12) { seen.add(k); console.log(p.cfg, p.tail, p.motor, k.slice(0, 220)); } }
 }
-console.log(bad ? `FAIL ${bad} of ${n}` : `PASS ${n} random designs`); process.exitCode = bad ? 1 : 0;
+console.log(bad ? `FAIL ${bad} of ${n}` : `PASS ${n} random designs${native ? '' : ' (JavaScript NeuralFoil)'}`); process.exitCode = bad ? 1 : 0;

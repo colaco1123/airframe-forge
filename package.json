@@ -4,5 +4,5 @@
   "description": "Design a 3D printable RC aircraft in the browser and download STEP, STL and 3MF files",
   "type": "module",
   "license": "MIT",
-  "scripts": { "start": "python3 -m http.server 8080", "test": "node tests/fuzz.mjs && node tests/run.mjs" }
+  "scripts": { "start": "python3 -m http.server 8080", "test": "node tests/native.mjs && node tests/fuzz.mjs && node tests/run.mjs", "build:wasm": "sh native/build-wasm.sh", "bench": "node scripts/bench-neuralfoil.mjs" }
 }
