@@ -1,6 +1,7 @@
 // NeuralFoil (Peter Sharpe, MIT) in plain JavaScript: CL, CD and CM of any airfoil, in the browser.
 import { X, N } from './airfoil.js';
 import { shapes, b64 } from './nf-weights.js';
+import { loadCore } from './nf-native.js';
 
 const raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), F = new Float32Array(raw.buffer);
 const layers = []; { let o = 0; for (const [r, c] of shapes) { layers.push({ r, c, w: F.subarray(o, o + r * c), b: F.subarray(o + r * c, o + r * c + r) }); o += r * c + r; } }
@@ -36,19 +37,46 @@ function net(x) {
   return lin(layers.at(-1), h);
 }
 
-export function aero(k, alpha, Re, ncrit = 9) {
-  const a = alpha * Math.PI / 180, c = Math.cos(a);
-  const tail = [50 * Math.max(0, k[17]), 0, c, 1 - c * c, (Math.log(Re) - 12.5) / 3.5, 0, (ncrit - 9) / 4.5, 1, 1];
-  const x = [...k.slice(0, 17), ...tail]; x[18] = Math.sin(2 * a);
-  const xf = [...k.slice(8, 16).map(v => -v), ...k.slice(0, 8).map(v => -v), -k[16], ...tail]; xf[18] = -x[18];
-  const p = net(x), q = net(xf);
-  return { cl: (p[1] - q[1]) / 4, cd: Math.exp(((p[2] + q[2]) / 2 - 2) * 2), cm: (p[3] - q[3]) / 40 };
+// The same network compiled from C++ to WebAssembly (native/src/nf_core.cpp). It evaluates whole
+// batches and gives bit for bit the same numbers as net(), so it is used whenever it has loaded,
+// and net() remains the reference and the fallback. Loading never blocks: until it finishes, or if
+// it fails, everything runs in JavaScript.
+let core = null, wantCore = true;
+export const nativeReady = loadCore(shapes, F).then(c => {
+  if (!c) return false;
+  const x = Float64Array.from({ length: c.nin }, (_, i) => Math.sin(i + 1)), a = net(x), b = c.run(x, 1);
+  if (b.length !== a.length || a.some((v, i) => !Object.is(v, b[i]))) { console.warn('nf-core.wasm does not match neuralfoil.js, using JavaScript'); return false; }
+  core = c; return true;
+}).catch(() => false);
+export const useNative = on => { wantCore = !!on; };
+export const nativeActive = () => !!core && wantCore;
+// n input rows (row major in X) to n output rows.
+export function netBatch(X, n) {
+  if (core && wantCore) return core.run(X, n);
+  const w = layers[0].c, o = layers.at(-1).r, out = new Float64Array(n * o);
+  for (let i = 0; i < n; i++) out.set(net(X.subarray(i * w, i * w + w)), i * o);
+  return out;
 }
+
+// CL, CD and CM at each angle of attack in alphas (degrees). Every angle needs the airfoil and its
+// mirror image, so the network sees 2 x alphas.length rows in one batch.
+export function aeroMany(k, alphas, Re, ncrit = 9) {
+  const n = alphas.length, w = 26, rows = new Float64Array(2 * n * w);
+  for (let i = 0; i < n; i++) {
+    const a = alphas[i] * Math.PI / 180, c = Math.cos(a);
+    const tail = [50 * Math.max(0, k[17]), 0, c, 1 - c * c, (Math.log(Re) - 12.5) / 3.5, 0, (ncrit - 9) / 4.5, 1, 1];
+    const x = [...k.slice(0, 17), ...tail]; x[18] = Math.sin(2 * a);
+    const xf = [...k.slice(8, 16).map(v => -v), ...k.slice(0, 8).map(v => -v), -k[16], ...tail]; xf[18] = -x[18];
+    rows.set(x, i * w); rows.set(xf, (n + i) * w);
+  }
+  const Y = netBatch(rows, 2 * n), o = layers.at(-1).r;
+  return alphas.map((_, i) => { const p = Y.subarray(i * o), q = Y.subarray((n + i) * o); return { cl: (p[1] - q[1]) / 4, cd: Math.exp(((p[2] + q[2]) / 2 - 2) * 2), cm: (p[3] - q[3]) / 40 }; });
+}
+export const aero = (k, alpha, Re, ncrit = 9) => aeroMany(k, [alpha], Re, ncrit)[0];
 
 // Sweep and the few numbers that aircraft sizing needs.
 export function polar(f, Re) {
-  const k = f._k ??= kulfan(f), pts = [];
-  for (let a = -8; a <= 16; a += 1) pts.push({ a, ...aero(k, a, Re) });
+  const k = f._k ??= kulfan(f), al = Array.from({ length: 25 }, (_, i) => i - 8), pts = aeroMany(k, al, Re).map((r, i) => ({ a: al[i], ...r }));
   let m = pts.findIndex(p => p.a >= 2); while (m < pts.length - 1 && pts[m + 1].cl > pts[m].cl) m++;
   const lo = pts.find(p => p.a === -1), hi = pts.find(p => p.a === 4), slope = (hi.cl - lo.cl) / 5;
   const mid = pts.filter(p => p.a >= -2 && p.a <= 6);

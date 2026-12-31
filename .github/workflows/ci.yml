@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native core (${{ matrix.cxx }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++-18]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang 18 if missing
+        if: matrix.cxx == 'clang++-18'
+        run: command -v clang++-18 || { sudo apt-get update && sudo apt-get install -y clang-18; }
+      - name: Configure
+        run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+      - name: Build
+        run: cmake --build build -j
+      - name: ctest
+        run: ctest --test-dir build --output-on-failure
+
+  web:
+    name: WebAssembly build and npm test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install clang 18 and wasm-ld if missing
+        run: |
+          if ! command -v clang++-18 >/dev/null || ! [ -x /usr/lib/llvm-18/bin/wasm-ld ]; then
+            sudo apt-get update && sudo apt-get install -y clang-18 lld-18
+          fi
+      - name: Rebuild js/nf-core.wasm
+        run: WASM_CXX=clang++-18 sh native/build-wasm.sh "$RUNNER_TEMP/nf-core.wasm"
+      - name: Committed wasm matches the source
+        run: |
+          if ! cmp "$RUNNER_TEMP/nf-core.wasm" js/nf-core.wasm; then
+            echo "::error file=js/nf-core.wasm::js/nf-core.wasm is out of date. Run sh native/build-wasm.sh with clang 18 and commit the result."
+            exit 1
+          fi
+      - name: Test against the rebuilt wasm
+        run: cp "$RUNNER_TEMP/nf-core.wasm" js/nf-core.wasm
+      - name: npm test
+        run: npm test
