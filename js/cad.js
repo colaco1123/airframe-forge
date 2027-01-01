@@ -305,13 +305,13 @@ function fuselage(D, step, push, hubArms, motorHoles, inner, tun, far, tunR, gua
     if (b - a < 8) return shell(0, u, v);
     return cut(shell(0, u, v), shell(w, a === u ? u - 1 : a, b === v ? v + 1 : b));
   });
-  // Wing saddle, built square to the wing so incidence is already in it
-  const wp = max(p.insD + 6, min(W * .62, 30)), sx0 = max(-5, 3 - D.xw), sx1 = min(cr * .8, end - D.xw - 4), drop = abs(D.zw - sg * H / 2) + abs(cr * Math.sin(D.iw)) + w * .6 + 1;
-  const stad = z => { const r = wp / 2 - .3, a = [sx0, -wp / 2], b = [sx1, wp / 2], k = r * Math.SQRT1_2, P = (x, y) => [x, y, z]; return R.assembleWire([R.makeLine(P(a[0] + r, a[1]), P(b[0] - r, a[1])), R.makeThreePointArc(P(b[0] - r, a[1]), P(b[0] - r + k, a[1] + r - k), P(b[0], a[1] + r)), R.makeLine(P(b[0], a[1] + r), P(b[0], b[1] - r)), R.makeThreePointArc(P(b[0], b[1] - r), P(b[0] - r + k, b[1] - r + k), P(b[0] - r, b[1])), R.makeLine(P(b[0] - r, b[1]), P(a[0] + r, b[1])), R.makeThreePointArc(P(a[0] + r, b[1]), P(a[0] + r - k, b[1] - r + k), P(a[0], b[1] - r)), R.makeLine(P(a[0], b[1] - r), P(a[0], a[1] + r)), R.makeThreePointArc(P(a[0], a[1] + r), P(a[0] + r - k, a[1] + r - k), P(a[0] + r, a[1]))]); };
-  const pyl = loft(sg > 0 ? [stad(-drop), stad(0)] : [stad(0), stad(drop)]);
-  const wb = max(wp, 20), Pw = D.wing.P, wingBody = loft([-wb, 0, wb].map(s => foilWire(outline(Pw, s))));
+  // Fairing that fills the space between the body and the wing, cut to the wing so the incidence is already in it
+  const wb = W / 2 + 3, Pw = D.wing.P, wingBody = loft([-wb, 0, wb].map(s => foilWire(outline(Pw, s)))), far_ = H * 3 + abs(D.zw);
+  const pyl = !D.fair ? null : (() => { const plan = [...D.fair, ...[...D.fair].reverse().map(([x, y]) => [x, -y])], col = loft([sg > 0 ? -1 : -far_, sg > 0 ? far_ : 1].map(z => poly(plan.map(([x, y]) => [x, y, z])))); const tools = [wingFrame(wingBody), wingFrame(sg > 0 ? box(-far_, cr + 60, -W, W, 0, far_ * 2) : box(-far_, cr + 60, -W, W, -far_ * 2, 0)), ...(D.ramp == null ? [] : [prism(() => { const q = D.size(D.ramp), a = [D.ramp, q.z + sg * (q.h / 2 - .4)], b = [D.xw, D.zw], k = 1.2, e = [a[0] - (b[0] - a[0]) * k, a[1] - (b[1] - a[1]) * k]; return [e, b, [b[0], sg * far_ * 2], [e[0], sg * far_ * 2]]; }, -W, W)])];
+    // One cut at a time: the kernel can skip a combined cut without an error, so check that the wing and the far side really came off
+    const go = order => { let q = col, ok = true; for (const k of order) { const v = R.measureVolume(q); q = cut(q, tools[k].clone()); if (k < 2 && R.measureVolume(q) > v - 1) ok = false; } return { q, ok }; }, all = tools.map((_, k) => k); let r = go(all); if (!r.ok) r = go(all.reverse()); if (!r.ok) throw Error('the fairing between body and wing'); return r.q; })();
   step('Fuselage interior');
-  const midWall = shell(w * .5, max(1, in0 - 1), min(end - 1, in1 + 1)), adds = [cut(wingFrame(cut(pyl, wingBody)), midWall)], solidAdds = [...hubArms];
+  const midWall = shell(w * .5, max(1, in0 - 1), min(end - 1, in1 + 1)), adds = pyl ? [cut(pyl, midWall)] : [], solidAdds = [...hubArms];
   if (p.gear === 'skid') { const L = 2 * min(end * .25, 130, end - D.cg, D.cg - 8); adds.push(cut(R.makeEllipsoid(L / 2, 5, 8).translate(D.cg - 5, 0, -H / 2), midWall)); }
   const gx = D.cg - 18; if (p.gear === 'wire') adds.push(cut(box(gx - 9, gx + 9, -W * .4, W * .4, -H / 2 - 7, -H / 2 + 1), midWall));
   // Tray rails and bolt bosses, rooted in the middle of the wall

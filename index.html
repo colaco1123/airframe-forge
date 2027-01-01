@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Airframe Forge</title>
-<meta name="claude:search" content="Design a 3D printed RC aircraft from your own dimensions. Enter wingspan, chord, airfoil, servos, flight controller, GPS, camera and print volume, see weight, CG and stability live, then generate STEP, STL and 3MF files split to fit the printer, cut the wing from foam with a hot wire, or cut everything from Depron sheet with DXF files. Gliders, RC planes, deltas and flying wings.">
+<meta name="claude:search" content="Design a 3D printed RC aircraft from your own dimensions. Enter wingspan, chord, airfoil, servos, flight controller, GPS, camera and print volume, see weight, CG and stability live, then generate STEP, STL and 3MF files split to fit the printer, cut the wing from foam with a hot wire, or cut everything from Depron sheet with DXF files, and fly the design in a simulator with an RC radio. Gliders, RC planes, deltas and flying wings.">
 <meta name="description" content="Design a 3D printed RC aircraft from your own dimensions and download STEP, STL and 3MF files split to fit your printer.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
@@ -15,6 +15,7 @@
   <label class="name"><span class="sr">Aircraft name</span><input id="name" maxlength="60" autocomplete="off"></label>
   <div class="topbtns">
     <button id="open" type="button">Open</button><button id="saveDesign" type="button">Save design</button><button id="share" type="button" hidden>Copy link</button>
+    <button id="fly" type="button">Simulate</button>
     <button id="build" type="button" class="go">Generate CAD</button>
   </div>
   <input id="file" type="file" accept=".json,application/json" hidden>

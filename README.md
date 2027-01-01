@@ -14,6 +14,7 @@ Type in your dimensions, get a 3D printable RC aircraft. Everything runs in the 
 - **Three ways to make it:** print everything, cut the wing (and tail) from foam blocks with a hot wire, or cut the whole aircraft from flat Depron sheet.
 - **Hot wire foam:** G-code for 4 axis machines, or printed templates for a hand bow. Kerf, washout, spar slots, blank sizes and covering weight are worked out.
 - **Depron sheet:** every part as a flat DXF, nested on your sheet size, with plywood for the strong points. Folded, stepped or single sheet wings. Also SVG, and a full size A4 PDF for cutting by knife.
+- **Flight simulator:** fly the exact design before you build it. RC radio over USB, gamepad, keyboard or touch sticks. Angle, Horizon, Acro, Manual and Cruise modes. Pilot, FPV, chase and five more cameras. Four places with wind, slope lift and thermals, a ring course and spot landing.
 - **Help on every option:** hover, tab to it, or tap the question mark.
 - **Your printer:** the aircraft is split to fit the print volume, with alignment pins, spar holes and glue sleeves.
 - **Files:** STEP assembly, STEP and STL per part, 3MF print plates, G-code, DXF, parts list and a build guide.
@@ -26,6 +27,14 @@ python3 -m http.server 8080
 
 Open http://localhost:8080. Any static host works, including GitHub Pages: in the repository settings, open Pages and deploy from the `main` branch.
 
+## Fly it
+
+Press **Simulate**. Keys: arrows steer, W and S throttle, A and D yaw, Space launch, R start again, C camera, M mode, P pause, Esc leave.
+
+For an RC radio: connect it with a USB data cable, choose USB Joystick (HID) on the radio, move a stick, then press **Set up radio** once. It learns the channels, directions and travel, and can use a switch for the flight mode. Chrome and Edge work best.
+
+The simulator has no flight model of its own to tune. It cuts the wing and tail of your design into strips and uses their real airfoils, chords, sweep, dihedral, washout, control surfaces, weight, balance, motor and battery, so changing any of those changes how it flies.
+
 ## Test it
 
 ```
@@ -34,6 +43,8 @@ node tests/native.mjs        # the WebAssembly NeuralFoil core against the JavaS
 node tests/fuzz.mjs          # random inputs through the design code
 node tests/foam.mjs          # replays the hot wire G-code and compares it with the wing
 node tests/tips.mjs          # every option and choice has a description
+node tests/flight.mjs        # flies every starting aircraft, compares glide, stall and trim with the design, and checks that every wing setting matters
+node tests/radio.mjs         # the guided radio setup with 40 made-up radios
 node tests/sheet.mjs         # builds 16 flat sheet aircraft: outlines match the solids, nothing overlaps on a sheet
 node tests/run.mjs           # builds 35 aircraft and checks every solid, several minutes
 node tests/run.mjs 1/4       # one quarter of that
@@ -109,6 +120,9 @@ against 43.9 s on a second pair of runs, same machine, wall clock.
 | `js/exports.js` | STL, 3MF, plate layout, parts list, build guide |
 | `js/foam.js` | Hot wire paths, G-code and templates |
 | `js/sheet.js` | Flat sheet parts, nesting, DXF, SVG and PDF |
+| `js/simulator.js` | The simulator screen: cameras, display, sound, tasks |
+| `js/flight.js`, `js/air.js` | Flight physics and flight controller, wind and ground |
+| `js/radio.js`, `js/world.js`, `js/simopts.js` | Controls, scenery, simulator settings |
 | `js/tips.js` | The description of every option |
 | `js/worker.js` | Runs the CAD kernel off the main thread |
 | `js/neuralfoil.js`, `js/nf-native.js` | Airfoil polars from NeuralFoil, on `js/nf-core.wasm` when it loads |
@@ -124,6 +138,7 @@ To add an input, add one line to `js/schema.js` and use it in `design.js` or `ca
 - Nothing here has been printed or flown yet. Print one short hinge section first.
 - No foam or Depron part has been cut yet either. Cut a scrap piece first, and never cut PVC foam with heat or a laser.
 - Flat sheet wings are estimated from the nearest smooth airfoil with extra drag, so their flight numbers are rough.
+- The simulator uses the same estimates, and leaves out flex, flutter and damage. A design that flies there still needs a careful first flight.
 - Library part sizes are typical values. Measure yours, above all flight controller hole spacing.
 - Strength checks cover the spar and wing joiners only, not landing loads or flutter.
 

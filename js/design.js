@@ -220,7 +220,8 @@ export function design(p, lib, custom, corr) {
     const qm = sizeAt(G, (in0 + in1) / 2), nJ = max(0, Math.ceil(G.end / (L - 12)) - 1), sleeve = nJ * 2 * (qm.w + qm.h) * 22 * 1.7;
     const zw = low ? -H / 2 - 4 : H / 2 + 6;
     if (!sh) { put('Fuselage shell', pv * rhoP / 1000, px / pv, pz / pv); put('Fuselage solid ends', bm, bx / (bm || 1), G.zc1 * .7); put('Hatch frame, rails, bosses', 26 * rhoP, xw + cr * .5); put('Joint sleeves', sleeve * rhoP / 1000, G.end / 2);
-    put('Wing saddle and rails', (W * .55 * 6 * cr * .8 * .45 + 2000) * rhoP / 1000, xw + cr * .5, zw * .8);
+    const sid = low ? 1 : -1, hgt = Array.from({ length: 20 }, (_, i) => { const x = (i + .5) / 20 * .95; return sid * wingP.pt(0, x, sid)[1] - sid * x * cr * (tl ? 0 : .08); }), pk = max(...hgt), crn = p.round / 200 * min(W, H), gapA = hgt.reduce((a, v) => a + pk - v + 2, 0) / 20 * W * .8 + .43 * crn * crn;
+    put('Wing fairing and rails', (gapA * max(0, min(cr * .95, G.end - xw - 4)) * .5 + 2000) * rhoP / 1000, xw + cr * .5, zw * .8);
     put('Equipment tray', (equipEnd - xN * .6) * inW * trayT * 1.05 * rhoP / 1000, (equipEnd + xN * .6) / 2, -H / 2 + w + trayZ); }
     put('Wing', mWing.m, xw + mWing.x, zw + mWing.z);
     for (const t of mTail) put(t.name, t.m, (t.name === 'Fin' ? G.xh : G.xt) + t.x, t.name === 'Fin' ? t.s : T.v ? t.s * sin(T.v.ang) : p.tail === 't' ? T.f.len : 0);
@@ -291,7 +292,7 @@ export function design(p, lib, custom, corr) {
   // Washout on a swept wing pushes the tips down, which adds a nose up moment.
   let twM = 0, thM = 0; for (let i = 0; i < 100; i++) { const s = (i + .5) * h / 100; thM += 2 * wingP.twist(s) * chord(s) * h / 100 / S; }
   for (let i = 0; i < 100; i++) { const s = (i + .5) * h / 100, c = chord(s); twM -= A.aw3 * (wingP.twist(s) - thM) * c * (s * tsw + .25 * c - xac) * 2 * h / 100 / (S * mac); }
-  A.cmac = cmac + twM; A.iw = p.incAuto ? clamp(A.clC / A.aw3 + a0, -2, 7) : p.inc;
+  A.cmac = cmac + twM; A.iw = p.incAuto ? tl ? 0 : clamp(A.clC / A.aw3 + a0, -2, 7) : p.inc;
   if (tl) {
     const need = A.cmac - A.clC * D.margin / 100, sA = (cs.b - cs.a) * 2 * chord((cs.a + cs.b) / 2) / S, sM = (cs.a + cs.b) / 2, xe = sM * tsw + .3 * chord(sM) - xac;
     const tau = .9 * sqrt(p.ailC / 100), per = A.aw3 * tau * sA * xe / mac + .009 * sA; A.trimDefl = need / per; // positive means trailing edge down
@@ -366,6 +367,9 @@ export function design(p, lib, custom, corr) {
   // Hatch over the battery
   const P_ = D.pod; P_.hx0 = sh ? xN : xN * .8; P_.hx1 = low ? equipEnd + 6 : min(xw - 9, equipEnd + 6); P_.hx1 = min(P_.hx1, P_.hx0 + longest(W + 2) - 12);
   P_.zs = H * .12; if (P_.hx1 - P_.hx0 < 45) { P_.hx1 = P_.hx0; if (!sh || tl) say('warn', 'There is no room for a hatch ahead of the wing, so the pod is closed.', 'Add nose length or use a low wing.'); } else if (P_.hx1 - P_.hx0 < p.batL * .7) say('warn', `The hatch is ${(P_.hx1 - P_.hx0).toFixed(0)} mm long and the battery is ${p.batL} mm, so it has to slide in at an angle.`, 'Add nose length or use a low wing.');
+  // Fairing between the body and the wing: half width along the length, as wide as the body and rounded at both ends
+  { const q = sizeAt(G, xw), gapLE = low ? q.z - q.h / 2 - D.zw : D.zw - q.z - q.h / 2, a = max(low ? xN * .25 : P_.hx1 > P_.hx0 + 10 ? P_.hx1 + 2 : xN * .6, xw - gapLE * 2.6, 2), b = min(xw + cr * cos(iw) * .96, G.end - 3), fl = min(W * .7, (b - a) * .3), rl = min(W * 1.1, (b - a) * .42), xs = [0, .035, .13, .29, .5, .74, 1].map(t => a + fl * t).concat([.3, .7].map(t => lerp(a + fl, b - rl, t)), [1, .74, .5, .29, .13, .035, 0].map(t => b - rl * t));
+    D.ramp = a < xw - 3 ? a : null; D.fair = b - a > 24 ? xs.map(x => { const u = clamp((x - a) / fl, 0, 1), v = clamp((b - x) / rl, 0, 1); return [x, max(.6, .492 * sizeAt(G, x).w * sqrt(max(0, 1 - (1 - u) ** 2)) * sqrt(max(0, 1 - (1 - v) ** 2)))]; }) : null; }
   // Fuselage joints, kept clear of hatch edges and wing bolts
   const Lp = L - 12, nP = Math.ceil(G.end / Lp), keep = [[P_.hx0, 18], [P_.hx1, 18], ...D.boltX.map(b => [xw + b, 14])]; P_.cuts = [];
   for (let i = 1; i < nP; i++) { const lo = max((P_.cuts.at(-1) || 0) + 30, G.end - (nP - i) * Lp), hi = min((P_.cuts.at(-1) || 0) + Lp, G.end - 25), mid = clamp(G.end * i / nP, lo, hi); let b = mid, bs = -1; for (let q = lo; q <= hi; q += 2) { const c = min(20, ...keep.map(([k, r]) => abs(q - k) - r)) - abs(q - mid) * .05; if (c > bs || bs === -1) { bs = c; b = q; } } P_.cuts.push(b); }

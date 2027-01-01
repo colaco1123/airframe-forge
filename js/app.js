@@ -32,8 +32,9 @@ function wireTips() {
   document.addEventListener('focusin', e => { if (!tabbed) return; const t = at(e.target); t ? showTip(t) : hideTip(); }); document.addEventListener('scroll', e => { if (e.target !== $('tip')) hideTip(); }, true);
 }
 const choices = f => () => f.type === 'sel' ? f.opts.map(([v, t]) => [t, CHOICES[f.k]?.[v] || '', S.p[f.k] === v]) : [];
+const mark = (wrap, text) => el('button', { type: 'button', className: 'q', tabIndex: -1, 'aria-label': `What is ${text.toLowerCase()}?`, onclick: () => tipFor === wrap && !$('tip').hidden && !matchMedia('(hover: hover)').matches ? hideTip() : (clearTimeout(tipTimer), showTip(wrap)) }, '?');
 function label(f, id, wrap) { // a field's name with its question mark, and the same words for screen readers
-  const q = el('button', { type: 'button', className: 'q', tabIndex: -1, 'aria-label': `What is ${f.label.toLowerCase()}?`, onclick: () => tipFor === wrap && !$('tip').hidden && !matchMedia('(hover: hover)').matches ? hideTip() : (clearTimeout(tipTimer), showTip(wrap)) }, '?');
+  const q = mark(wrap, f.label);
   describe(wrap, TIPS[f.k], choices(f)); return [el('label', { htmlFor: id }, f.label), q];
 }
 const PF = FIELDS.filter(f => f.type === 'part');
@@ -213,17 +214,21 @@ async function everything() {
   z.file('parts-list.csv', bom(D, built.parts)); z.file('build-guide.md', guide(D, built.parts, built.R, built.pl, checks().filter(c => c.lvl !== 'ok'))); z.file(`${n}.json`, JSON.stringify(pack(), null, 1)); working('Compressing', .93); return zipIt(z);
 }
 
+// ---- Simulator, loaded when it is first opened
+async function fly() { if (!D || fly.on) return; fly.on = true; $('fly').disabled = true; hideTip(); $('toast').classList.remove('on'); try { const { simulate } = await import('./simulator.js'); simulate(D, built ? { mass: built.R.mass, cg: built.R.cg } : null, { el, describe, mark, closed: hideTip }); } catch (e) { console.warn(e); toast('The simulator could not start. It needs a browser with 3D graphics.', 8000); } fly.on = false; $('fly').disabled = false; }
+
 // ---- View controls
 function setMode(m) { if (!view) return; view.mode = m; for (const b of document.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === m); $('sliders').hidden = m !== 'air' || !built; view.vis(); view.frame(m === 'plates' ? [-.35, -.9, .8] : undefined); note(); }
 function sliders() { const tl = !D.tail, mk = (t, k, lo) => el('label', {}, t, el('input', { type: 'range', min: lo, max: 1, step: .01, value: k === 'boom' ? view.boom : view.stick[k], oninput: e => { const v = +e.target.value; if (k === 'boom') { view.boom = v; view.vis(); } else view.stick[k] = v; view.pose(); }, onchange: () => k === 'boom' && view.frame(view.lastDir) })); if (!view) return; view.stick = { roll: 0, pitch: 0, yaw: 0 }; view.boom = 0; $('sliders').replaceChildren(mk('Explode', 'boom', 0), ...(D.cs ? [mk('Roll', 'roll', -1)] : []), mk('Pitch', 'pitch', -1), ...(tl ? [] : [mk('Yaw', 'yaw', -1)])); $('sliders').hidden = false; view.pose(); }
 
 // ---- Start
 function wire() {
-  wireTips(); for (const k of ['open', 'saveDesign', 'share', 'build', 'back', 'next', 'xray', 'name']) describe($(k), UI[k]); for (const b of document.querySelectorAll('[data-mode], [data-dir]')) describe(b, UI[b.dataset.mode || b.dataset.dir]);
+  wireTips(); for (const k of ['open', 'saveDesign', 'share', 'fly', 'build', 'back', 'next', 'xray', 'name']) describe($(k), UI[k]); for (const b of document.querySelectorAll('[data-mode], [data-dir]')) describe(b, UI[b.dataset.mode || b.dataset.dir]);
   $('name').oninput = () => { S.p.name = $('name').value || 'My aircraft'; keep(); }; $('build').onclick = generate; $('cancel').onclick = stop; $('back').onclick = () => go(S.step - 1); $('next').onclick = () => S.step === STEPS.length - 1 ? generate() : go(S.step + 1);
   $('open').onclick = () => $('file').click(); $('file').onchange = async () => { const f = $('file').files[0]; $('file').value = ''; if (!f) return; try { S = accept(JSON.parse(await f.text())); $('name').value = S.p.name; if (view) view.first = true; changed(true); form(); tabs(); toast('Design opened.'); } catch (e) { toast(e instanceof SyntaxError ? 'That file is not an Airframe Forge design.' : e.message); } };
   $('saveDesign').onclick = () => give(`${slug(S.p.name)}.json`, () => JSON.stringify(pack(), null, 1), 'application/json');
   $('share').hidden = inClaude(); $('share').onclick = async () => { const diff = Object.fromEntries(Object.entries(S.p).filter(([k, v]) => DEFAULTS[k] !== v)), used = Object.fromEntries(Object.entries(S.foils).filter(([k]) => k === S.p.foilR || k === S.p.foilT)), h = btoa(unescape(encodeURIComponent(JSON.stringify({ p: diff, foils: used })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); const u = location.href.split('#')[0] + '#d=' + h; try { await navigator.clipboard.writeText(u); toast('Link copied. It opens this exact design.'); } catch { location.hash = 'd=' + h; toast('The address bar now holds the link to this design.'); } };
+  $('fly').onclick = fly;
   $('xray').onclick = () => { if (!view) return; const on = !view.xray; $('xray').setAttribute('aria-pressed', on); view.look(on); note(); };
   for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => setMode(b.dataset.mode);
   for (const b of document.querySelectorAll('[data-dir]')) b.onclick = () => view?.frame({ iso: undefined, top: [0, 0, 1], side: [0, -1, .02], front: [-1, 0, .02] }[b.dataset.dir]);
