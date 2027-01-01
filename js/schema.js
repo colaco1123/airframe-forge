@@ -4,6 +4,7 @@ const s = (k, label, def, opts, o = {}) => ({ k, label, def, opts, type: 'sel', 
 const b = (k, label, def, o = {}) => ({ k, label, def, type: 'bool', ...o });
 
 export const isTailless = p => p.cfg === 'delta' || p.cfg === 'wing';
+export const sheetMade = p => p.make === 'depron', foamWing = p => p.make === 'foam' || p.make === 'foamall', foamTail = p => p.make === 'foamall' && !isTailless(p);
 const tailed = p => !isTailless(p), motor = p => p.motor !== 'none';
 
 export const CONFIGS = [
@@ -48,6 +49,12 @@ export const LIB = {
     m2212: ['2212 class', { D: 28, L: 26, m: 52, A: 16, B: 19, scr: 3, sh: 8, T: 850, prop: 230 }], m28: ['2814 class', { D: 35, L: 36, m: 108, A: 19, B: 25, scr: 3, sh: 9, T: 2000, prop: 279 }],
   },
   esc: { e12: ['12 A', { L: 26, W: 13, H: 6, m: 7 }], e30: ['30 A', { L: 52, W: 26, H: 8, m: 26 }], e60: ['60 A', { L: 65, W: 30, H: 12, m: 55 }], none: ['Built into the FC', { L: 0, W: 0, H: 0, m: 0 }] },
+  foam: {
+    epp20: ['EPP, 20 kg/m³', { rho: 20, sig: .09 }], epp30: ['EPP, 30 kg/m³', { rho: 30, sig: .15 }], epp45: ['EPP, 45 kg/m³', { rho: 45, sig: .24 }],
+    eps20: ['EPS, 20 kg/m³', { rho: 20, sig: .1 }], xps33: ['XPS, 33 kg/m³', { rho: 33, sig: .25 }],
+  },
+  cover: { none: ['Bare foam', { g: 0 }], tape: ['Packing tape', { g: 45 }], film: ['Laminating film', { g: 50 }], glass: ['Fibreglass and epoxy', { g: 100 }] },
+  sheet: { d3: ['Depron 3 mm', { t: 3, rho: 40, L: 1250, W: 800 }], d6: ['Depron 6 mm', { t: 6, rho: 33, L: 1250, W: 800 }], d9: ['Depron 9 mm', { t: 9, rho: 33, L: 1250, W: 800 }], fb5: ['Foam board with paper, 5 mm', { t: 5, rho: 95, L: 762, W: 508 }], epp6: ['EPP sheet 6 mm', { t: 6, rho: 30, L: 900, W: 600 }] },
   bed: { a1m: ['Bambu A1 mini', { x: 180, y: 180, z: 180 }], x1: ['Bambu A1 / P1 / X1', { x: 256, y: 256, z: 256 }], e3: ['Ender 3 class', { x: 220, y: 220, z: 250 }], mk4: ['Prusa MK4', { x: 250, y: 210, z: 220 }], mini: ['Prusa MINI', { x: 180, y: 180, z: 180 }], k1: ['Creality K1 Max', { x: 300, y: 300, z: 300 }], big: ['350 mm cube', { x: 350, y: 350, z: 350 }] },
 };
 const part = (id, lib, label, def, map, show) => ({ k: id, label, def, type: 'part', lib, map, opts: Object.entries(LIB[lib]).map(([k, v]) => [k, v[0]]), show });
@@ -55,11 +62,14 @@ const dims = (pre, d, show, m = 400) => [n(pre + 'L', 'Length', d[0], 0, m, .5, 
 const map3 = pre => ({ L: pre + 'L', W: pre + 'W', H: pre + 'H', m: pre + 'M' });
 const servo = (pre, d, show) => [n(pre + 'L', 'Body length', d[0], 8, 80, .1, 'mm', { show }), n(pre + 'Lug', 'Length over tabs', d[1], 8, 100, .1, 'mm', { show }), n(pre + 'W', 'Body thickness', d[2], 4, 40, .1, 'mm', { show }), n(pre + 'H', 'Height with spline', d[3], 8, 70, .1, 'mm', { show }), n(pre + 'M', 'Weight, each', d[4], 1, 200, .1, 'g', { show })];
 const smap = pre => ({ L: pre + 'L', lug: pre + 'Lug', W: pre + 'W', H: pre + 'H', m: pre + 'M' });
+const printedHinge = p => !sheetMade(p) && !foamWing(p) || (tailed(p) && !foamTail(p));
 const hasAil = p => p.ail || isTailless(p), manualTail = p => tailed(p) && !p.tailAuto;
 
 export const STEPS = [
   { id: 'aircraft', title: 'Aircraft', groups: [
     { title: 'Layout', fields: [{ k: 'cfg', type: 'cfg', def: 'boom', label: 'Configuration' }] },
+    { title: 'How it is made', fields: [s('make', 'Build method', 'print', [['print', '3D print everything'], ['foam', 'Cut the wing from foam, print the rest'], ['foamall', 'Cut the wing and tail from foam, print the fuselage'], ['depron', 'Cut everything from Depron sheet, DXF']]),
+      s('depW', 'Sheet wing type', 'fold', [['fold', 'Folded over a spar'], ['kf2', 'Stepped, one step on top'], ['kf4', 'Stepped, both sides'], ['flat', 'Single flat sheet']], { show: sheetMade }), n('depH', 'Folded wing thickness', 11, 6, 20, .5, '% chord', { show: p => sheetMade(p) && p.depW === 'fold' })] },
     { title: 'Balance', fields: [
       n('sm', 'Static margin', 10, 2, 30, .5, '%', { help: 'How far the CG sits ahead of the neutral point. 8 to 15 suits a tailed aircraft, 5 to 8 a flying wing.' }),
       b('xwAuto', 'Place the wing so it balances', true), n('xw', 'Wing leading edge from nose', 120, 0, 900, 1, 'mm', { show: p => !p.xwAuto })] },
@@ -68,25 +78,25 @@ export const STEPS = [
     { title: 'Planform', fields: [
       n('span', 'Wingspan', 1200, 300, 4000, 1), n('rootC', 'Root chord', 170, 60, 900, 1), n('breakC', 'Chord at panel break', 160, 40, 900, 1), n('tipC', 'Tip chord', 105, 30, 700, 1),
       n('breakPct', 'Panel break position', 45, 5, 90, 1, '% semispan', { help: 'Dihedral and the second taper start here.' }), n('sweep', 'Leading edge sweep', 2, -10, 65, .5, 'deg'),
-      n('dih', 'Outer panel dihedral', 6, 0, 25, .5, 'deg'), n('wash', 'Tip washout', 1, -2, 8, .25, 'deg', { help: 'Tip twisted nose down. Delays tip stall.' })] },
-    { title: 'Airfoil', fields: [{ k: 'foilR', type: 'foil', label: 'Root airfoil', def: 'sd7037' }, { k: 'foilT', type: 'foil', label: 'Tip airfoil', def: 'sd7037' }, n('te', 'Trailing edge thickness', .8, .4, 3, .1)] },
+      n('dih', 'Outer panel dihedral', 6, 0, 25, .5, 'deg'), n('wash', 'Tip washout', 1, -2, 8, .25, 'deg', { show: p => !sheetMade(p), help: 'Tip twisted nose down. Delays tip stall.' })] },
+    { title: 'Airfoil', show: p => !sheetMade(p), fields: [{ k: 'foilR', type: 'foil', label: 'Root airfoil', def: 'sd7037' }, { k: 'foilT', type: 'foil', label: 'Tip airfoil', def: 'sd7037' }, n('te', 'Trailing edge thickness', .8, .4, 3, .1)] },
     { title: 'Mounting', fields: [s('wingPos', 'Wing position', 'high', [['high', 'High'], ['low', 'Low']]), b('incAuto', 'Set incidence for level cruise', true), n('inc', 'Wing incidence', 2, -5, 10, .25, 'deg', { show: p => !p.incAuto })] },
   ] },
   { id: 'controls', title: 'Controls', groups: [
     { title: 'Ailerons and elevons', fields: [
       b('ail', 'Ailerons', true, { show: tailed }), n('ailA', 'Start', 50, 5, 90, 1, '% semispan', { show: hasAil }), n('ailB', 'End', 94, 15, 98, 1, '% semispan', { show: hasAil }), n('ailC', 'Chord', 25, 12, 45, 1, '% wing chord', { show: hasAil })] },
     { title: 'Hinges', fields: [
-      s('hinge', 'Hinge type', 'pip', [['pip', 'Print in place'], ['pin', 'Wire pin through knuckles'], ['bevel', 'Bevel for tape or CA']], { help: 'Print in place comes off the bed already moving. It needs about 4 mm of thickness at the hinge.' }),
-      n('hgap', 'Hinge clearance', .35, .15, .8, .05), n('defl', 'Maximum deflection', 25, 10, 40, 1, 'deg'), n('wireD', 'Hinge wire diameter', 1, .6, 2, .1, 'mm', { show: p => p.hinge === 'pin' })] },
+      s('hinge', 'Hinge type', 'pip', [['pip', 'Print in place'], ['pin', 'Wire pin through knuckles'], ['bevel', 'Bevel for tape or CA']], { show: printedHinge, help: 'Print in place comes off the bed already moving. It needs about 4 mm of thickness at the hinge.' }),
+      n('hgap', 'Hinge clearance', .35, .15, .8, .05, 'mm', { show: printedHinge }), n('defl', 'Maximum deflection', 25, 10, 40, 1, 'deg'), n('wireD', 'Hinge wire diameter', 1, .6, 2, .1, 'mm', { show: p => printedHinge(p) && p.hinge === 'pin' })] },
     { title: 'Tail', show: tailed, fields: [
-      s('tail', 'Tail type', 'conv', [['conv', 'Conventional'], ['t', 'T-tail'], ['v', 'V-tail']]), b('tailAuto', 'Size the tail for me', true),
+      s('tail', 'Tail type', 'conv', [['conv', 'Conventional'], ['t', 'T-tail'], ['v', 'V-tail']], { show: p => tailed(p) && !sheetMade(p) }), b('tailAuto', 'Size the tail for me', true),
       n('vh', 'Horizontal tail volume', .5, .25, 1, .01, '', { show: p => tailed(p) && p.tailAuto }), n('vv', 'Vertical tail volume', .028, .01, .08, .001, '', { show: p => tailed(p) && p.tailAuto }),
       n('arm', 'Tail arm', 560, 100, 2500, 5, 'mm', { help: 'Quarter chord of the wing to quarter chord of the tail.' }),
       n('stS', 'Stabiliser span', 340, 80, 1500, 1, 'mm', { show: p => manualTail(p) && p.tail !== 'v' }), n('stR', 'Stabiliser root chord', 85, 30, 500, 1, 'mm', { show: p => manualTail(p) && p.tail !== 'v' }), n('stT', 'Stabiliser tip chord', 62, 25, 500, 1, 'mm', { show: p => manualTail(p) && p.tail !== 'v' }),
       n('fnS', 'Fin height', 140, 40, 700, 1, 'mm', { show: p => manualTail(p) && p.tail !== 'v' }), n('fnR', 'Fin root chord', 100, 30, 500, 1, 'mm', { show: p => manualTail(p) && p.tail !== 'v' }), n('fnT', 'Fin tip chord', 65, 25, 500, 1, 'mm', { show: p => manualTail(p) && p.tail !== 'v' }),
       n('vS', 'V panel length', 200, 60, 900, 1, 'mm', { show: p => manualTail(p) && p.tail === 'v' }), n('vR', 'V panel root chord', 95, 30, 500, 1, 'mm', { show: p => manualTail(p) && p.tail === 'v' }), n('vT', 'V panel tip chord', 65, 25, 500, 1, 'mm', { show: p => manualTail(p) && p.tail === 'v' }),
       n('vA', 'V panel angle above level', 37, 20, 55, 1, 'deg', { show: p => tailed(p) && p.tail === 'v' }),
-      n('tlT', 'Tail airfoil thickness', 10, 7, 16, .5, '%'), n('elC', 'Elevator chord', 34, 20, 50, 1, '%'), n('ruC', 'Rudder chord', 38, 20, 50, 1, '%', { show: p => tailed(p) && p.tail !== 'v' })] },
+      n('tlT', 'Tail airfoil thickness', 10, 7, 16, .5, '%', { show: p => tailed(p) && !sheetMade(p) }), n('elC', 'Elevator chord', 34, 20, 50, 1, '%'), n('ruC', 'Rudder chord', 38, 20, 50, 1, '%', { show: p => tailed(p) && p.tail !== 'v' })] },
     { title: 'Tip fins', show: isTailless, fields: [b('tf', 'Tip fins', true), n('tfU', 'Height above wing', 90, 10, 400, 1, 'mm', { show: p => p.tf }), n('tfD', 'Depth below wing', 25, 0, 200, 1, 'mm', { show: p => p.tf })] },
   ] },
   { id: 'electronics', title: 'Electronics', note: 'Pick the closest part, then overwrite any number with what your calipers say.', groups: [
@@ -109,13 +119,24 @@ export const STEPS = [
   ] },
   { id: 'structure', title: 'Structure', groups: [
     { title: 'Wing spar', fields: [b('spAuto', 'Pick the carbon tube for me', true), n('gLim', 'Design load', 6, 2, 20, .5, 'g'), n('spOD', 'Tube outer diameter', 8, 2, 30, .5, 'mm', { show: p => !p.spAuto }), n('spID', 'Tube inner diameter', 6, 0, 28, .5, 'mm', { show: p => !p.spAuto }), n('spPos', 'Spar position', 30, 15, 50, 1, '% root chord'), n('fit', 'Tube and joint clearance', .2, 0, .6, .05), n('pinD', 'Alignment pin diameter', 2, 1, 5, .5)] },
-    { title: 'Wing build', fields: [s('build', 'Wing interior', 'solid', [['solid', 'Solid body, slicer adds the infill'], ['hollow', 'Hollow skin with printed ribs']], { help: 'Solid body with 2 to 5 percent infill is the usual way to print foamed PLA wings.' }), n('skin', 'Skin thickness', .9, .4, 3, .1, 'mm', { show: p => p.build === 'hollow' }), n('ribP', 'Rib spacing', 45, 15, 200, 5, 'mm', { show: p => p.build === 'hollow' })] },
-    { title: 'Fuselage', fields: [n('wall', 'Wall thickness', 1.6, .8, 5, .1), n('round', 'Corner roundness', 55, 10, 90, 5, '%'), n('podW', 'Minimum outside width', 0, 0, 300, 1), n('podH', 'Minimum outside height', 0, 0, 300, 1), n('noseX', 'Extra nose length', 0, 0, 400, 1), n('boltD', 'Wing bolt', 4, 2, 8, .5), n('insD', 'Threaded insert hole', 5.2, 2, 10, .1), s('gear', 'Belly', 'none', [['none', 'Plain'], ['skid', 'Landing skid'], ['wire', 'Wire landing gear block']])] },
+    { title: 'Wing build', show: p => !foamWing(p) && !sheetMade(p), fields: [s('build', 'Wing interior', 'solid', [['solid', 'Solid body, slicer adds the infill'], ['hollow', 'Hollow skin with printed ribs']], { help: 'Solid body with 2 to 5 percent infill is the usual way to print foamed PLA wings.' }), n('skin', 'Skin thickness', .9, .4, 3, .1, 'mm', { show: p => p.build === 'hollow' }), n('ribP', 'Rib spacing', 45, 15, 200, 5, 'mm', { show: p => p.build === 'hollow' })] },
+    { title: 'Fuselage', fields: [n('wall', 'Wall thickness', 1.6, .8, 5, .1, 'mm', { show: p => !sheetMade(p) }), n('round', 'Corner roundness', 55, 10, 90, 5, '%', { show: p => !sheetMade(p) }), n('podW', 'Minimum outside width', 0, 0, 300, 1), n('podH', 'Minimum outside height', 0, 0, 300, 1), n('noseX', 'Extra nose length', 0, 0, 400, 1), n('boltD', 'Wing bolt', 4, 2, 8, .5, 'mm', { show: p => !sheetMade(p) }), n('insD', 'Threaded insert hole', 5.2, 2, 10, .1, 'mm', { show: p => !sheetMade(p) }), s('gear', 'Belly', 'none', [['none', 'Plain'], ['skid', 'Landing skid'], ['wire', 'Wire landing gear block']], { show: p => !sheetMade(p) })] },
     { title: 'Tail boom', show: p => p.cfg === 'boom', fields: [n('bmOD', 'Boom outer diameter', 10, 4, 40, .5), n('bmID', 'Boom inner diameter', 8, 0, 38, .5)] },
   ] },
-  { id: 'printer', title: 'Printer', groups: [
-    { title: 'Print volume', fields: [{ ...part('bedSel', 'bed', 'Printer', 'x1', { x: 'bedX', y: 'bedY', z: 'bedZ' }) }, n('bedX', 'Bed width', 256, 80, 1200), n('bedY', 'Bed depth', 256, 80, 1200), n('bedZ', 'Height', 256, 80, 1200), n('bedM', 'Safety margin', 6, 0, 30)] },
-    { title: 'Material and slicer', fields: [s('matW', 'Wing and tail', 'lwpla', mats), s('matP', 'Fuselage and mounts', 'petg', mats), n('line', 'Line width', .42, .2, 1.2, .01), n('per', 'Perimeters', 1, 1, 6, 1, ''), n('inf', 'Infill, wing and tail', 4, 0, 100, 1, '%'), n('infP', 'Infill, fuselage parts', 25, 0, 100, 1, '%'), n('flow', 'Average print flow', 6, .5, 40, .5, 'mm³/s', { help: 'Used for the time estimate only.' }), n('kg', 'Filament price', 30, 0, 500, 1, 'per kg')] },
+  { id: 'printer', title: 'Making it', groups: [
+    { title: 'Sheet material', show: sheetMade, fields: [
+      part('shSel', 'sheet', 'Foam sheet', 'd6', { t: 'shT', rho: 'shRho', L: 'shL', W: 'shW' }), n('shT', 'Sheet thickness', 6, 1, 20, .1), n('shRho', 'Sheet density', 33, 10, 200, 1, 'kg/m³'), n('shL', 'Sheet length', 1250, 200, 3000, 1), n('shW', 'Sheet width', 800, 150, 2000, 1),
+      n('plyT', 'Plywood thickness', 2, .8, 6, .1), n('plyL', 'Plywood sheet length', 300, 100, 2500, 1), n('plyW', 'Plywood sheet width', 200, 80, 1300, 1), n('shGap', 'Gap between parts', 5, 1, 30, .5)] },
+    { title: 'Foam', show: foamWing, fields: [
+      part('foamSel', 'foam', 'Foam', 'epp30', { rho: 'foamRho', sig: 'foamSig' }), n('foamRho', 'Foam density', 30, 8, 120, 1, 'kg/m³'), n('foamSig', 'Crushing strength', .15, .02, 2, .01, 'MPa'),
+      part('covSel', 'cover', 'Covering', 'film', { g: 'covG' }), n('covG', 'Covering weight', 50, 0, 500, 1, 'g/m²'),
+      n('blkL', 'Block length, along the span', 900, 100, 3000, 1), n('blkW', 'Block width, along the chord', 600, 80, 1500, 1), n('blkT', 'Block thickness', 50, 10, 300, 1)] },
+    { title: 'Hot wire cutting', show: foamWing, fields: [
+      s('cutM', 'How you will cut it', 'cnc', [['cnc', 'CNC hot wire cutter, 4 axis'], ['hand', 'By hand, with templates']]), n('wireL', 'Longest panel you can cut', 600, 80, 2500, 1), n('kerf', 'Foam melted by the wire', 1, 0, 5, .1),
+      s('slot', 'Spar slot', 'wire', [['wire', 'Cut with the wire, in the same pass'], ['hand', 'Cut by hand afterwards']]),
+      ...[n('twD', 'Distance between towers', 900, 100, 3000, 1), n('twO', 'Left tower to the block', 150, 0, 1500, 1), n('lead', 'Block front edge to trailing edge', 15, 3, 200, 1), n('cutF', 'Cutting speed', 250, 20, 3000, 10, 'mm/min'), s('feedM', 'How your controller reads speed', 'all', [['all', 'All four axes together (GRBL)'], ['xy', 'First two axes only (LinuxCNC, Mach3)'], ['g93', 'Inverse time, G93']]), n('heat', 'Wire power', 40, 0, 100, 1, '%'), n('heatS', 'Controller value at full power', 1000, 1, 100000, 1, ''), s('axes', 'Axis letters', 'XYUV', [['XYUV', 'X Y and U V'], ['XYZA', 'X Y and Z A'], ['XYAZ', 'X Y and A Z']])].map(f => ({ ...f, show: p => p.cutM === 'cnc' }))] },
+    { title: 'Print volume', show: p => !sheetMade(p), fields: [{ ...part('bedSel', 'bed', 'Printer', 'x1', { x: 'bedX', y: 'bedY', z: 'bedZ' }) }, n('bedX', 'Bed width', 256, 80, 1200), n('bedY', 'Bed depth', 256, 80, 1200), n('bedZ', 'Height', 256, 80, 1200), n('bedM', 'Safety margin', 6, 0, 30)] },
+    { title: 'Material and slicer', show: p => !sheetMade(p), fields: [s('matW', 'Wing and tail', 'lwpla', mats), s('matP', 'Fuselage and mounts', 'petg', mats), n('line', 'Line width', .42, .2, 1.2, .01), n('per', 'Perimeters', 1, 1, 6, 1, ''), n('inf', 'Infill, wing and tail', 4, 0, 100, 1, '%'), n('infP', 'Infill, fuselage parts', 25, 0, 100, 1, '%'), n('flow', 'Average print flow', 6, .5, 40, .5, 'mm³/s', { help: 'Used for the time estimate only.' }), n('kg', 'Filament price', 30, 0, 500, 1, 'per kg')] },
   ] },
 ];
 export const FIELDS = STEPS.flatMap(t => t.groups.flatMap(g => g.fields.map(f => ({ ...f, step: t.id, gshow: g.show }))));
@@ -132,5 +153,7 @@ export const PRESETS = {
   smooth: ['Boomless glider, 1.2 m', { cfg: 'fuse', span: 1200, rootC: 165, breakC: 155, tipC: 100, arm: 520, tail: 't', foilR: 'ag35', foilT: 'ag35', cam: 'none', motor: 'none' }],
   trainer: ['RC trainer, 1.2 m', { cfg: 'plane', span: 1200, rootC: 200, breakC: 200, tipC: 180, breakPct: 12, dih: 3, sweep: 0, foilR: 'clarky', foilT: 'clarky', arm: 560, vh: .55, vv: .04, motor: 'nose', gear: 'wire', cam: 'none', ailA: 45, ailC: 25, round: 45, ...parts({ batSel: 's3', motSel: 'm2212', swSel: 'sg90' }) }],
   delta: ['Delta, 700 mm', { cfg: 'delta', span: 700, rootC: 335, breakC: 300, tipC: 95, breakPct: 16, sweep: 38, dih: 0, wash: 0, foilR: 'mh45', foilT: 'mh45', wingPos: 'low', sm: 7, motor: 'rear', cam: 'nose', ailA: 28, ailB: 92, ailC: 20, tfU: 90, tfD: 15, tf: true, ...parts({ batSel: 's3s', motSel: 'm22', swSel: 'slim', fcSel: 'sbm' }) }],
+  depron: ['Depron trainer, DXF, 1 m', { cfg: 'plane', make: 'depron', depW: 'fold', span: 1000, rootC: 190, breakC: 190, tipC: 165, breakPct: 30, dih: 4, sweep: 0, arm: 480, vh: .55, vv: .04, motor: 'nose', cam: 'none', ailA: 48, ailB: 94, ailC: 25, gLim: 5, ...parts({ batSel: 's3s', motSel: 'm22', escSel: 'e30', swSel: 's5', stSel: 's5', shSel: 'd6' }) }],
+  foam: ['Foam flying wing, hot wire cut, 1 m', { cfg: 'wing', make: 'foam', span: 1000, rootC: 250, breakC: 235, tipC: 160, breakPct: 14, sweep: 25, dih: 0, wash: 1.5, foilR: 'mh60', foilT: 'mh60', te: 1.5, wingPos: 'low', sm: 7, motor: 'rear', cam: 'nose', ailA: 40, ailB: 95, ailC: 22, tfU: 110, tfD: 20, ...parts({ batSel: 's3s', motSel: 'm22', swSel: 'slim', fcSel: 'sbm', foamSel: 'epp30', covSel: 'film' }) }],
   wing: ['Flying wing, 1 m', { cfg: 'wing', span: 1000, rootC: 240, breakC: 225, tipC: 140, breakPct: 14, sweep: 27, dih: 0, wash: 1.5, foilR: 'mh45', foilT: 'mh45', wingPos: 'low', sm: 7, motor: 'rear', cam: 'nose', ailA: 45, ailB: 95, ailC: 22, tfU: 110, tfD: 20, ...parts({ batSel: 's3s', motSel: 'm22', swSel: 'slim', fcSel: 'sbm' }) }],
 };

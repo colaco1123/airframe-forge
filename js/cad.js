@@ -1,6 +1,6 @@
 // Builds every printed part as a true solid with OpenCascade, from the numbers in a design.
 import * as R from '../vendor/replicad.js';
-import { outline, rad } from './design.js';
+import { outline, rad, slotAt, hasSpar } from './design.js';
 import { at } from './airfoil.js';
 import { M, toMatrix } from './matrix.js';
 
@@ -130,14 +130,27 @@ function hollow(D, P, a, b, o, keep) {
 }
 
 // ---- Whole aircraft
+// Flat sheet aircraft: every face is a plate pushed out to its thickness.
+function buildSheet(D, step, what) {
+  const out = [], warn = []; mergeFaces = false;
+  for (const q of D.flat) {
+    if (!what.includes(q.group === 'Hardware' ? 'fuselage' : q.group.toLowerCase())) continue; step(q.name);
+    try {
+      const bodies = q.faces.map(f => { const face = (pts, v) => R.basicFaceExtrusion(R.makeFace(poly(pts)), new R.Vector(v)), n = f.vec.map(v => v * 2), back = pts => pts.map(w => w.map((c, i) => c - f.vec[i] * .5)); let s = face(f.poly, f.vec); if (f.holes.length) s = cut(s, f.holes.map(h => face(back(h), n))); return { s, axis: f.axis, kind: f.kind }; });
+      for (const mir of q.pair ? [0, 1] : [0]) out.push({ name: q.name + (q.pair ? mir ? ' L' : ' R' : ''), group: q.group, mat: q.mat, bodies, steps: [...q.steps, ...(mir ? [['mirY']] : [])], print: mir ? [['mirX']] : [], qty: q.qty, mirrored: !!mir, hidden: q.hidden });
+    } catch (e) { warn.push(`${q.name}: ${typeof e === 'number' ? 'kernel error' : e.message}`); console.warn(q.name, e); }
+  }
+  return { parts: out, warn };
+}
 export function build(D, step = () => {}, what = 'wing tail fuselage') {
+  if (D.sh) return buildSheet(D, step, what);
   const does = k => what.includes(k);
   mergeFaces = true;
   const { p, wing: { P, h, sb, delta }, segs, spar, joint: J } = D, tl = !D.tail, out = [], beta = tan(delta / 2), half = delta / 2, warn = [];
   const inner = [['ry', D.iw], ['move', D.xw, 0, D.zw]], outer = [['move', 0, -sb, 0], ['rx', delta], ['move', 0, sb, 0], ...inner];
   const push = (name, group, mat, bodies, steps, print, o = {}) => out.push({ name, group, mat, bodies, steps, print, qty: 1, ...o });
   const guard = (name, f) => { try { return f(); } catch (e) { const m = typeof e === 'number' ? 'kernel error' : e.message; warn.push(`${name}: ${m}`); console.warn(name, e); return null; } };
-  const ctrlType = k => p.hinge !== 'bevel' && !D.hingeOK[k] ? 'bevel' : p.hinge;
+  const ctrlType = k => (k === 'tail' ? D.ft : D.fw) ? 'bevel' : p.hinge !== 'bevel' && !D.hingeOK[k] ? 'bevel' : p.hinge;
   const stand = b => [['rx', PI / 2 + b]];
   const pair = (name, group, mat, r, steps, print, kind) => {
     const both = [['', []], [' L', [['mirY']]]];
@@ -155,6 +168,12 @@ export function build(D, step = () => {}, what = 'wing tail fuselage') {
   const tun = s => { const [x, z] = P.pt(s, tunX, 0); return [x, s, z]; }, tunR = min(2.8, P.th(max(1, min(far, h * .8)), tunX) / 2 - .9);
   const sparHoles = (a, b) => {
     const t = [];
+    if (D.fw) { // foam: every opening reaches the underside, where a wire or a knife can get in
+      if (hasSpar(D, a, b)) t.push(prism(s => { const q = slotAt(D, P, min(b, max(a, s))); return [[q.x - q.half, q.lo - 60], [q.x + q.half, q.lo - 60], [q.x + q.half, q.top], [q.x - q.half, q.top]]; }, a - 4, b + 4));
+      if (J) for (const [on, u, v] of [[abs(b - sb) < .01, sb - J.L - 1, sb + 4], [abs(a - sb) < .01, sb - 4, sb + J.L + 1]]) if (on) t.push(prism(s => { const [x, z] = spar.line(a > sb - .01 ? max(s, sb) : min(s, sb)), e = .3; return [[x - J.w / 2 - e, z - 60], [x + J.w / 2 + e, z - 60], [x + J.w / 2 + e, z + J.h / 2 + e], [x - J.w / 2 - e, z + J.h / 2 + e]]; }, u, v));
+      if (far && a < far) t.push(prism(s => { const [x, z] = P.pt(s, tunX, -1); return [[x - 2, z - 30], [x + 2, z - 30], [x + 2, z + min(5, tunR + 2)], [x - 2, z + min(5, tunR + 2)]]; }, a - 1, min(b + 1, far))); // groove for the servo leads
+      return t;
+    }
     if (spar.straight) { if (a < spar.end) t.push(cyl(Rsp, line(max(a - 1, -spar.end)), line(min(b + 1, spar.end)))); }
     else if (b <= sb + .01) { t.push(cyl(Rsp, line(max(a - 1, -spar.inEnd)), line(min(b, spar.inEnd)))); }
     else if (spar.end > spar.outA + 15 && a < spar.end) t.push(cyl(Rsp, line(max(a - 1, spar.outA)), line(min(b + 1, spar.end))));
@@ -164,20 +183,21 @@ export function build(D, step = () => {}, what = 'wing tail fuselage') {
     if (far && tunR > .8) { const A = a < 0 ? max(a - 1, -far) : a - 1, E = min(b + 1, far); if (E > max(a, 0)) { if (a < 0) { const [x, z] = P.pt(0, tunX, 0), l = min(-a + 1, far), [xl, , zl] = tun(l); t.push(cyl(tunR, [xl, -l, zl], [x, 0, z]), cyl(tunR, [x, 0, z], tun(E)), R.makeSphere(tunR + .3).translate(x, 0, z)); } else t.push(cyl(tunR, tun(A), tun(E))); } }
     return t;
   };
+  let pod; // in foam, a motor pod is a printed part that slips over the leading edge
   const wingPiece = (seg, i, side) => {
-    const [a, b] = seg, inn = side === 'in', last = inn ? abs(b - sb) < .01 : i === segs.outer.length - 1, holes = sparHoles(a, b), o = { cap: !inn && last && !(tl && p.tf), pinX: [min(.62, (cs?.hf ?? 1) - .12)], hollow: p.build === 'hollow' };
+    const [a, b] = seg, inn = side === 'in', last = inn ? abs(b - sb) < .01 : i === segs.outer.length - 1, holes = sparHoles(a, b), o = { cap: !D.fw && !inn && last && !(tl && p.tf), pinX: [min(.62, (cs?.hf ?? 1) - .12)], hollow: p.build === 'hollow' };
     o.shA = !inn && i === 0 ? beta : inn && a < 0 && abs(b - sb) < .01 ? beta : 0; o.shB = inn && last ? -beta : 0;
-    o.pinA = inn ? !(a < 0 && last && J) : !(i === 0 && J); o.pinB = inn ? !(last && J) : !last;
+    o.pinA = inn ? !(a < 0 && last && J) : !(i === 0 && J); o.pinB = inn ? !(last && J) : !last; if (D.fw) o.pinA = o.pinB = o.hollow = false;
     if (cs && cs.b > a + 5 && cs.a < b - 5) o.ctrl = { ...cs };
     if (o.ctrl && D.servo && D.servo.s > a && D.servo.s < b) { o.servo = D.servo; o.ctrl.horn = D.servo.s + D.servo.ln / 2 - 4; }
-    if (a < 0) {
-      o.bolts = D.boltX; for (const x of D.boltX) holes.push(cyl(p.boltD / 2 + .2, [x, 0, -80], [x, 0, 80]));
-      if (far) { const [x, , z] = tun(0), up = D.pod.low ? 80 : -80; holes.push(cyl(max(3, tunR + 1), [x, 0, z], [x, 0, up])); }
+    if (a < 0 || (D.fw && a === 0)) {
+      o.bolts = D.boltX; for (const x of D.boltX) holes.push(cyl(D.fw ? D.boltR + .15 : p.boltD / 2 + .2, [x, 0, -80], [x, 0, 80]));
+      if (far) { const [x, , z] = tun(0), up = D.pod.low ? 80 : -80; holes.push(cyl(max(3, tunR + 1), [x, 0, D.fw ? -up : z], [x, 0, up])); }
       if (o.ctrl) o.ctrl.a = max(o.ctrl.a, 4);
     }
     if (twin) { const s0 = h * p.twinY / 100, r = p.mD / 2 + 2, all = [...segs.inner, ...segs.outer], sg = all.find(q => s0 >= q[0] && s0 < q[1]) || all.at(-1);
-      if (sg === seg && a >= 0) { const s = max(a + r + 1, min(b - r - 1, s0)), c = P.chord(s), xl = P.xle(s), z = P.pt(s, .12, 0)[1], x0 = xl - max(18, p.mD * .7); o.nacelle = { s, r, z, x0, x1: xl + .34 * c };
-        holes.push(cyl(r - 2.4, [x0 + 3.6, s, z], [xl + 1, s, z]), ...motorHoles([x0, s, z], 1)); const [tx, , tz] = tun(s), zl = P.pt(s, .3, -1)[1]; holes.push(box(xl - 4, tx + 2, s - 2, s + 2, zl - 12, zl + 1.7), cyl(2, [tx, s, zl - 6], [tx, s, tz])); }
+      if (sg === seg && (a >= 0)) { const s = max(a + r + 1, min(b - r - 1, s0)), c = P.chord(s), xl = P.xle(s), z = P.pt(s, .12, 0)[1], x0 = xl - max(18, p.mD * .7); const bore = [cyl(r - 2.4, [x0 + 3.6, s, z], [xl + 1, s, z]), ...motorHoles([x0, s, z], 1)];
+        if (D.fw) pod = { s, r, z, x0, x1: xl + .34 * c, bore }; else { o.nacelle = { s, r, z, x0, x1: xl + .34 * c }; holes.push(...bore); } const [tx, , tz] = tun(s), zl = P.pt(s, .3, -1)[1]; holes.push(box(xl - 4, tx + 2, s - 2, s + 2, zl - 12, zl + 1.7), cyl(2, [tx, s, zl - 6], [tx, s, tz])); }
       else if (sg === seg && a < 0) warn.push('Wing motors: move them outboard, the centre piece holds the wing bolts.'); }
     if (tl && p.tf && !inn && last) for (const xn of [.22, .52]) { const [x, z] = P.pt(b, xn, 0); holes.push(cyl(1.2, [x, b + 1, z], [x, b - 16, z])); }
     o.holes = holes; return piece(D, P, seg, o);
@@ -188,7 +208,8 @@ export function build(D, step = () => {}, what = 'wing tail fuselage') {
   if (does('wing')) segs.inner.forEach((seg, i) => {
     step(`Wing piece ${++c} of ${nW}`);
     const r = guard('Wing piece ' + c, () => wingPiece(seg, i, 'in')); if (!r) return; r.type = cs?.type;
-    if (i === 0) {
+    if (D.fw) pair(`Wing inner ${i + 1}`, 'Wing', 'F', { ...r, mName: `Aileron inner ${i + 1}` }, inner, stand(0), 'ail');
+    else if (i === 0) {
       if (r.moving) { // the centre piece carries one surface each side: mirror the cut across
         const lft = r.moving.clone().mirror('XZ'), other = r.body.clone().mirror('XZ'), hb = p.span; // keep the right half of one and the left half of the other
         const right = common(r.body, box(-B, B, 0, hb, -200, 200)), left = right.clone().mirror('XZ'); r.body = fuse(right, left); r.left = lft;
@@ -198,11 +219,18 @@ export function build(D, step = () => {}, what = 'wing tail fuselage') {
       else { push('Wing centre', 'Wing', 'W', bodies, inner, st); mv.forEach((m, k) => push(`Aileron centre ${k ? 'L' : 'R'}`, 'Wing', 'W', [m], inner, st)); }
     } else pair(`Wing inner ${i}`, 'Wing', 'W', { ...r, mName: `Aileron inner ${i}` }, inner, stand(0), 'ail');
   });
-  if (does('wing')) segs.outer.forEach((seg, i) => { step(`Wing piece ${++c} of ${nW}`); const r = guard('Wing piece ' + c, () => wingPiece(seg, i, 'out')); if (r) pair(`Wing outer ${i + 1}`, 'Wing', 'W', { ...r, type: cs?.type, mName: `${tl ? 'Elevon' : 'Aileron'} ${i + 1}` }, outer, stand(i ? 0 : half), 'ail'); });
+  if (does('wing')) segs.outer.forEach((seg, i) => { step(`Wing piece ${++c} of ${nW}`); const r = guard('Wing piece ' + c, () => wingPiece(seg, i, 'out')); if (r) pair(`Wing outer ${i + 1}`, 'Wing', D.fw ? 'F' : 'W', { ...r, type: cs?.type, mName: `${tl ? 'Elevon' : 'Aileron'} ${i + 1}` }, outer, stand(i ? 0 : half), 'ail'); });
+  if (D.fw && does('wing')) {
+    guard('Bolt sleeve', () => D.boltX.forEach((x, i) => { const xn = (x - P.xle(0)) / P.chord(0), lo = P.pt(0, xn, -1)[1], up = P.pt(0, xn, 1)[1]; push(`Wing bolt sleeve ${i ? 'rear' : 'front'}`, 'Wing', 'P', [{ s: cut(cyl(D.boltR, [x, 0, lo], [x, 0, up]), cyl(p.boltD / 2 + .2, [x, 0, lo - 1], [x, 0, up + 1])) }], inner, []); }));
+    if (pod) guard('Motor pod', () => { const { s, r, z, x0, x1, bore } = pod, w = r + 6, wing = loft([s - w, s + w].map(v => foilWire(outline(P, v)))); let q = cut(cyl(r, [x0, s, z], [x1, s, z]), bore, wing);
+      const big = [...q.solids || []]; if (big.length > 1) q = big.reduce((a, b) => R.measureVolume(b) > R.measureVolume(a) ? b : a); pair('Motor pod', 'Wing', 'P', { body: q }, s > sb ? outer : inner, [['ry', -PI / 2]]); });
+  }
   if (J && does('wing')) guard('Wing joiner', () => {
     step('Wing joiner'); const f = s => { const [x, z] = spar.line(s); return [[x - J.w / 2, z - J.h / 2], [x + J.w / 2, z - J.h / 2], [x + J.w / 2, z + J.h / 2], [x - J.w / 2, z + J.h / 2]]; };
     const i = prism(f, sb - J.L, sb, 0, -beta), o = placeShape(prism(f, sb, sb + J.L, beta, 0), outer.slice(0, 3));
-    const s = fuse(i, o); for (const [n, m] of [['R', []], ['L', [['mirY']]]]) push('Wing joiner ' + n, 'Wing', 'P', [{ s }], [...inner, ...m], [['ry', PI / 2]], { mirrored: !!m.length });
+    let s = fuse(i, o);
+    if (J.socket) s = cut(s, cyl(Rsp, line(sb - J.L - 2), line(sb - 2)), placeShape(cyl(Rsp, line(sb + 2), line(sb + J.L + 2)), outer.slice(0, 3)));
+    for (const [n, m] of [['R', []], ['L', [['mirY']]]]) push('Wing joiner ' + n, 'Wing', 'P', [{ s }], [...inner, ...m], [['ry', PI / 2]], { mirrored: !!m.length });
   });
   if (tl && p.tf && does('wing')) guard('Tip fins', () => {
     step('Tip fins'); const c0 = P.chord(h), x0 = P.xle(h), hgt = p.tfU, dn = p.tfD, th = .09, W2 = z => { const t = z > 0 ? z / hgt : -z / max(1, dn) * .5, c = c0 * (1 - .42 * t); return { c, x: x0 + (c0 - c) * .92 }; };
@@ -218,11 +246,11 @@ export function build(D, step = () => {}, what = 'wing tail fuselage') {
     const T = D.tail, d0 = T.d0, tt = ctrlType('tail');
     const arm = (q, ch, len, xcut) => { const f = q.P.foil(0), pr = { ...q.P }; const o = s => { const g = outline({ ...q.P, chord: () => ch, xle: () => 0, pt: (ss, x, sd) => { const [u, l] = at(f, x); return [x * ch, ((sd > 0 ? u : l) * ch) + sd * p.te * x / 2]; } }, s); return g; }; let s = loft([foilWire(o(0)), foilWire(o(len))]); return cut(s, box(xcut, B, -50, len + 50, -80, 80)); };
     const pins = (ch, s0) => [.2, .5].map(x => cyl(p.pinD / 2 + .06, [x * ch, s0 - 12, 0], [x * ch, s0 + 1, 0]));
-    const surf = (q, name, steps, o) => { if (!does('tail')) return; const S = divideLen(q.len, D.L); S.forEach((seg, i) => { step(`${name} ${i + 1}`); guard(name, () => {
-        const last = i === S.length - 1, tipIn = o.t && last, r = piece(D, q.P, seg, { cap: last && !tipIn, pinX: [.2, .5], pinA: true, pinB: !last || tipIn, holes: [], ctrl: { a: i ? 0 : 1, b: q.len * (o.t ? .93 : .95), hf: q.hf, type: tt, horn: i ? null : o.horn ?? 14, rod: o.rod && !i } }), nm = S.length > 1 ? `${name} ${i + 1}` : name, st = [['move', 0, d0, 0], ...steps];
+    const surf = (q, name, steps, o) => { if (!does('tail')) return; const S = divideLen(q.len, D.Lt); S.forEach((seg, i) => { step(`${name} ${i + 1}`); guard(name, () => {
+        const last = i === S.length - 1, tipIn = o.t && last, r = piece(D, q.P, seg, { cap: last && !tipIn && !D.ft, pinX: [.2, .5], pinA: true, pinB: !last || tipIn, holes: [], ctrl: { a: i ? 0 : 1, b: q.len * (o.t ? .93 : .95), hf: q.hf, type: tt, horn: i ? null : o.horn ?? 14, rod: o.rod && !i } }), nm = S.length > 1 ? `${name} ${i + 1}` : name, st = [['move', 0, d0, 0], ...steps];
         if (r.rod) T.rod = [r.rod[0], d0 + 20];
-        if (o.single) { const mk = (n, b) => push(n, 'Tail', 'W', b, st, stand(0)); if (tt === 'pip' && r.moving) mk(nm, [{ s: r.body }, { s: r.moving, axis: r.axis, kind: o.kind }]); else { mk(nm, [{ s: r.body }]); if (r.moving) mk(o.mover + (S.length > 1 ? ` ${i + 1}` : ''), [{ s: r.moving, axis: r.axis, kind: o.kind }]); } }
-        else pair(nm, 'Tail', 'W', { ...r, type: tt, mName: o.mover + (S.length > 1 ? ` ${i + 1}` : '') }, st, stand(0), o.kind); }); }); };
+        if (o.single) { const mk = (n, b) => push(n, 'Tail', D.ft ? 'F' : 'W', b, st, stand(0)); if (tt === 'pip' && r.moving) mk(nm, [{ s: r.body }, { s: r.moving, axis: r.axis, kind: o.kind }]); else { mk(nm, [{ s: r.body }]); if (r.moving) mk(o.mover + (S.length > 1 ? ` ${i + 1}` : ''), [{ s: r.moving, axis: r.axis, kind: o.kind }]); } }
+        else pair(nm, 'Tail', D.ft ? 'F' : 'W', { ...r, type: tt, mName: o.mover + (S.length > 1 ? ` ${i + 1}` : '') }, st, stand(0), o.kind); }); }); };
     const base = [['move', T.xt, 0, T.zt]], armIn = (s, ang, it) => placeShape(s, [['rx', ang], ...(it ? [['ry', it]] : []), ['move', T.xh, 0, T.zt]]);
     guard('Tail mount', () => {
       if (T.v) { const x = T.v.hf * T.v.cr - 1.5; hubArms = [T.v.ang, PI - T.v.ang].map(a => armIn(a > 1.6 ? cut(arm(T.v, T.v.cr, d0, x), pins(T.v.cr, d0)).clone().mirror('XY') : cut(arm(T.v, T.v.cr, d0, x), pins(T.v.cr, d0)), a, T.it)); }

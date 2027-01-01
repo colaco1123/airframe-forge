@@ -11,7 +11,7 @@ for (const q of r.parts) {
   meshPart(q);
   const vs = q.bodies.map(b => valid(b.s)), sol = q.bodies.map(b => [...b.s.wrapped ? [1] : []].length && b.s.constructor.name), n = q.bodies.map(b => { let k = 0; for (const f of b.s.faces) k++; return k; });
   const lumps = q.meshes.map(m => components(m));
-  const fits = q.size[2] <= p.bedZ + .5 && Math.hypot(...q.size.slice(0, 2)) <= Math.hypot(p.bedX, p.bedY) + 1, want = q.vol > 0;
+  const fits = 'FSY'.includes(q.mat) || q.size[2] <= p.bedZ + .5 && Math.hypot(...q.size.slice(0, 2)) <= Math.hypot(p.bedX, p.bedY) + 1, want = q.vol > 0;
   const ok = vs.every(Boolean) && lumps.every(l => l === 1) && fits && want; if (!ok) bad++;
   if (!ok || process.env.V) console.log(ok ? '  ok ' : '  BAD', q.name.padEnd(20), 'vol', (q.vol / 1000).toFixed(1), 'size', q.size.map(v => v.toFixed(0)).join('x'), 'valid', vs.join(), 'lumps', lumps.join(), sol.join(), n.join());
 }

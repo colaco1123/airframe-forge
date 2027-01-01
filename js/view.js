@@ -42,7 +42,7 @@ export class View {
   cad(parts) {
     this.clear(this.air); this.parts = [];
     for (const q of parts) {
-      if (q.hidden) continue; const g = new T.Group(), base = mat4(q.air), k = q.mat === 'P' ? 'part' : 'skin', c = new T.Vector3(...q.c); g.matrixAutoUpdate = false;
+      if (q.hidden) continue; const g = new T.Group(), base = mat4(q.air), k = q.mat === 'P' || q.mat === 'Y' ? 'part' : 'skin', c = new T.Vector3(...q.c); g.matrixAutoUpdate = false;
       for (const b of q.meshes) { const e = new T.BufferGeometry(); e.setAttribute('position', new T.BufferAttribute(b.v, 3)); e.setAttribute('normal', new T.BufferAttribute(b.n, 3)); e.setIndex(new T.BufferAttribute(b.t, 1)); const m = new T.Mesh(e, this.mat(b.axis ? 'move' : k)); m.matrixAutoUpdate = false; m.userData = { ...b, v: 0, n: 0, t: 0, mir: q.mirrored }; g.add(m); }
       this.air.add(g); this.parts.push({ g, base, c, q });
     }

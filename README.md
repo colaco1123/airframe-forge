@@ -11,8 +11,12 @@ Type in your dimensions, get a 3D printable RC aircraft. Everything runs in the 
 - **Your wing:** span, three chords, sweep, dihedral, washout, 2138 airfoils, any NACA 4 or 5 digit code, or an uploaded `.dat` file.
 - **Your controls:** aileron and elevon size and position, and three hinge types: print in place, wire pin, or bevel.
 - **Live numbers:** weight, CG, neutral point, static margin, stall, glide, spar and joiner strength. The wing is placed so the aircraft balances.
+- **Three ways to make it:** print everything, cut the wing (and tail) from foam blocks with a hot wire, or cut the whole aircraft from flat Depron sheet.
+- **Hot wire foam:** G-code for 4 axis machines, or printed templates for a hand bow. Kerf, washout, spar slots, blank sizes and covering weight are worked out.
+- **Depron sheet:** every part as a flat DXF, nested on your sheet size, with plywood for the strong points. Folded, stepped or single sheet wings. Also SVG, and a full size A4 PDF for cutting by knife.
+- **Help on every option:** hover, tab to it, or tap the question mark.
 - **Your printer:** the aircraft is split to fit the print volume, with alignment pins, spar holes and glue sleeves.
-- **Files:** STEP assembly, STEP and STL per part, 3MF print plates, parts list and a build guide.
+- **Files:** STEP assembly, STEP and STL per part, 3MF print plates, G-code, DXF, parts list and a build guide.
 
 ## Run it
 
@@ -25,10 +29,13 @@ Open http://localhost:8080. Any static host works, including GitHub Pages: in th
 ## Test it
 
 ```
-npm test                     # all three below
+npm test                     # all of the tests below
 node tests/native.mjs        # the WebAssembly NeuralFoil core against the JavaScript one
 node tests/fuzz.mjs          # random inputs through the design code
-node tests/run.mjs           # builds 27 aircraft and checks every solid, several minutes
+node tests/foam.mjs          # replays the hot wire G-code and compares it with the wing
+node tests/tips.mjs          # every option and choice has a description
+node tests/sheet.mjs         # builds 16 flat sheet aircraft: outlines match the solids, nothing overlaps on a sheet
+node tests/run.mjs           # builds 35 aircraft and checks every solid, several minutes
 node tests/run.mjs 1/4       # one quarter of that
 ```
 
@@ -100,6 +107,9 @@ against 43.9 s on a second pair of runs, same machine, wall clock.
 | `js/design.js` | Geometry, layout, weight, balance, aerodynamics, warnings |
 | `js/cad.js` | Builds the solids with OpenCascade |
 | `js/exports.js` | STL, 3MF, plate layout, parts list, build guide |
+| `js/foam.js` | Hot wire paths, G-code and templates |
+| `js/sheet.js` | Flat sheet parts, nesting, DXF, SVG and PDF |
+| `js/tips.js` | The description of every option |
 | `js/worker.js` | Runs the CAD kernel off the main thread |
 | `js/neuralfoil.js`, `js/nf-native.js` | Airfoil polars from NeuralFoil, on `js/nf-core.wasm` when it loads |
 | `native/` | C++ source of `js/nf-core.wasm`, with its tests |
@@ -112,6 +122,8 @@ To add an input, add one line to `js/schema.js` and use it in `design.js` or `ca
 
 - Weight and performance are estimates. Always balance the finished aircraft by hand.
 - Nothing here has been printed or flown yet. Print one short hinge section first.
+- No foam or Depron part has been cut yet either. Cut a scrap piece first, and never cut PVC foam with heat or a laser.
+- Flat sheet wings are estimated from the nearest smooth airfoil with extra drag, so their flight numbers are rough.
 - Library part sizes are typical values. Measure yours, above all flight controller hole spacing.
 - Strength checks cover the spar and wing joiners only, not landing loads or flutter.
 
